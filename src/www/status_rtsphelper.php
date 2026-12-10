@@ -39,6 +39,7 @@ include("head.inc");
               <thead>
                 <tr>
                   <td><?=gettext("Internal IP");?></td>
+                  <td><?=gettext("Proto");?></td>
                   <td><?=gettext("Int. Port");?></td>
                 </tr>
               </thead>
@@ -48,11 +49,13 @@ include("head.inc");
                   if (!preg_match("/on (.*) inet proto (.*) from (.*) to (.*) port = (.*) -> (.*)/", $rdr_entry, $matches)) {
                       continue;
                   }
+                  $rdr_proto = $matches[2];
                   $rdr_ip = $matches[6];
                   $rdr_iport = $matches[5];
               ?>
                 <tr>
                   <td><?=$rdr_ip;?></td>
+                  <td><?=$rdr_proto;?></td>
                   <td><?=$rdr_iport;?></td>
                 </tr>
 <?php
