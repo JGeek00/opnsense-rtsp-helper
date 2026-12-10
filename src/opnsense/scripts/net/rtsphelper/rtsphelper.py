@@ -13,6 +13,11 @@ delay = 0.0001
 config_file = '/var/etc/rtsphelper.conf'
 config = {}
 
+proto_mapping = {
+    "FBXAVPTCP": "tcp",
+    "RTP/AVP": "udp",
+}
+
 FNULL = open(os.devnull, 'w')
 
 class Forward:
@@ -123,14 +128,17 @@ class ProxyServer:
         for line in data.splitlines():
             lineSplit = line.decode().split(':', 1)
             if lineSplit[0] == "Transport":
-                for transportOpt in lineSplit[1].split(';'):
-                    if transportOpt.split('=')[0] == "client_port":
-                        askedPorts = transportOpt.split('=')[1].split('-')
-                        allowedPorts = []
-                        for port in askedPorts:
-                            if allowedPortForward(client[0][0], port, self.perms):
-                                allowedPorts.append(port)
-                        self.pm.updatePorts(client[0], allowedPorts)
+                rtpProto = lineSplit[1].strip().split(';')[0]
+                if rtpProto in proto_mapping:
+                    proto = proto_mapping[rtpProto]
+                    for transportOpt in lineSplit[1].strip().split(';'):
+                       if transportOpt.split('=')[0] == "client_port":
+                            askedPorts = transportOpt.split('=')[1].split('-')
+                            allowedPorts = []
+                            for port in askedPorts:
+                                if allowedPortForward(client[0][0], port, self.perms):
+                                    allowedPorts.append({'proto': proto, 'port': port})
+                            self.pm.updatePorts(client[0], allowedPorts)
 
 class PortManager:
     forwardedPorts = {}
@@ -173,8 +181,13 @@ class PortManager:
         config_rule_2 = 'block in quick on {} proto tcp from any to {} port {}\n'
         config_rule_3 = 'pass in quick proto tcp from {} to {} port {}\n'
         
-        pass_rule = 'pass in quick on {} inet proto udp from any to {} port {} keep state label "{}"\n'
-        rdr_rule  = 'rdr on {} inet proto udp from any to any port {} -> {}\n'
+        pass_rule = {}
+        rdr_rule = {}
+
+        pass_rule['tcp'] = 'pass in quick on {} inet proto tcp from any to {} port {} keep state label "{}"\n'
+        rdr_rule['tcp']  = 'rdr on {} inet proto tcp from any to any port {} -> {}\n'
+        pass_rule['udp'] = 'pass in quick on {} inet proto udp from any to {} port {} keep state label "{}"\n'
+        rdr_rule['udp']  = 'rdr on {} inet proto udp from any to any port {} -> {}\n'
 
         f = open('/tmp/rtsphelper.rules', 'w')
 
@@ -183,8 +196,10 @@ class PortManager:
 
         for client,ports in self.forwardedPorts.items():
             ip = client[0]
-            for port in ports:
-                f.write(rdr_rule.format(config['ext_if'], port, ip))
+            for data in ports:
+                port = data['port']
+                proto = data['proto']
+                f.write(rdr_rule[proto].format(config['ext_if'], port, ip))
 
         f.write('\n')
         for localBinding in self.localBindings:
@@ -194,8 +209,10 @@ class PortManager:
 
         for client,ports in self.forwardedPorts.items():
             ip = client[0]
-            for port in ports:
-                f.write(pass_rule.format(config['ext_if'], ip, port, 'RTSP'))
+            for data in ports:
+                port = data['port']
+                proto = data['proto']
+                f.write(pass_rule[proto].format(config['ext_if'], ip, port, 'RTSP'))
 
         f.close()
         subprocess.call(['pfctl', '-a', 'rtsphelper', '-f', '/tmp/rtsphelper.rules'], stdout=FNULL)
